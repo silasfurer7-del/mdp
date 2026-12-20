@@ -203,7 +203,7 @@ function openDB(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('mdp
 function tx(store,mode,fn){return new Promise((res,rej)=>{let t;try{t=idb.transaction(store,mode)}catch(e){return rej(e)}const q=fn(t.objectStore(store));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||new Error('abgebrochen'))})}
 const pack=async b=>b instanceof Blob?{buf:await b.arrayBuffer(),type:b.type}:b;
 async function put(store,obj,quiet){
-  (store==='sounds'?sounds:lists).set(obj.id,obj);if(!quiet)render();
+  (store==='sounds'?sounds:lists).set(obj.id,obj);if(store==='sounds'&&!quiet&&typeof urlCache!=='undefined'){urlCache.delete(obj.id);urlCache.delete(obj.id+'_full')}if(!quiet)render();
   if(!idb)return;
   try{await tx(store,'readwrite',s=>s.put(obj))}
   catch(e){
@@ -405,7 +405,10 @@ function moreSheet(id){
 
 const pv=$('pv');let pvUrl='',pvStop=0;
 pv.addEventListener('timeupdate',()=>{if(pvStop&&pv.currentTime>=pvStop)pv.pause()});
-function preview(blob,from,to){A().pause();if(pvUrl)URL.revokeObjectURL(pvUrl);pvUrl=URL.createObjectURL(blob);pv.src=pvUrl;pvStop=to||0;pv.onloadedmetadata=()=>{pv.currentTime=Math.max(0,from)};pv.play().catch(()=>toast('Abspielen ging nicht'))}
+function preview(s,from,to){
+  A().pause();gesture();pvStop=to||0;
+  mediaUrl(s.full?{id:s.id+'_full',audio:s.full}:s).then(u=>{pv.src=u;pv.onloadedmetadata=()=>{pv.currentTime=Math.max(0,from)};pv.play().catch(()=>toast('Abspielen ging nicht'))}).catch(()=>toast('Abspielen ging nicht'));
+}
 
 function editSheet(id,isNew){
   const s=sounds.get(id);if(!s)return;const tags=allTags();
@@ -422,8 +425,8 @@ ${canCut?`<label>Ende abschneiden (TikTok-Abspann)</label><div class="box" style
     if(t.dataset.addtag){const a=$('eT').value.split(',').map(x=>x.trim()).filter(Boolean);if(!a.includes(t.dataset.addtag))a.push(t.dataset.addtag);$('eT').value=a.join(', ');return}
     if(t.id==='cM'){cut=Math.max(0,+(cut-.5).toFixed(1));showCut()}
     if(t.id==='cP'){cut=Math.min(Math.min(15,full-1),+(cut+.5).toFixed(1));showCut()}
-    if(t.id==='cEnd')preview(src,full-cut-5,full-cut);
-    if(t.id==='cGone'){if(!cut)return toast('Es wird nichts abgeschnitten');preview(src,full-cut,0)}
+    if(t.id==='cEnd')preview(s,full-cut-5,full-cut);
+    if(t.id==='cGone'){if(!cut)return toast('Es wird nichts abgeschnitten');preview(s,full-cut,0)}
     if(t.id==='eX')closeSheet();
     if(t.id==='eSave'||t.id==='ePl'){
       if(t.disabled)return;
@@ -502,30 +505,40 @@ function applyFx(){
   A().loop=cfg.repeat===2;
   if(!fx)return;fx.bass.gain.value=+cfg.bass;fx.tr.gain.value=+cfg.treble;fx.master.gain.value=cfg.vol/100;
 }
-function unlock(){ // iPhone: zweiten Player einmal per Tippen freischalten (fürs Überblenden)
-  if(unlocked)return;unlocked=true;
-  const el=B();if(el.src)return;
-  el.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
-  el.play().then(()=>el.pause()).catch(()=>{});
+const SILENT='data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const b64=buf=>{const u=new Uint8Array(buf);let r='';for(let i=0;i<u.length;i+=0x8000)r+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(r)};
+const urlCache=new Map();
+async function mediaUrl(s){ // iPhone spielt gespeicherte Töne zuverlässig als data-Link ab
+  if(urlCache.has(s.id))return urlCache.get(s.id);
+  const bl=asBlob(s.audio),buf=await bl.arrayBuffer(),t=bl.type||'';
+  const type=/mpeg|mp3/.test(t)?'audio/mpeg':/wav/.test(t)?'audio/wav':t.startsWith('video')?'video/mp4':(t||'audio/mpeg');
+  const u='data:'+type+';base64,'+b64(buf);
+  urlCache.set(s.id,u);if(urlCache.size>4)urlCache.delete(urlCache.keys().next().value);
+  return u;
 }
-function srcInto(el,s){
-  const old=el._url;if(old)setTimeout(()=>URL.revokeObjectURL(old),15000);
-  el._id=s.id;el._fixed=false;
-  el._url=URL.createObjectURL(asBlob(s.audio));el.src=el._url;
-  el.defaultPlaybackRate=el.playbackRate=+cfg.rate;el.loop=false;
+function unlock(el){ // im Tippen einmal stumm abspielen, danach darf das iPhone den Player selbst starten
+  if(el._ok)return;el._ok=true;
+  if(!el.src||el.paused){el.src=SILENT;el.play().then(()=>{if(el.src===SILENT)el.pause()}).catch(()=>{el._ok=false})}
+}
+async function srcInto(el,s){
+  el._id=s.id;
+  let u;try{u=await mediaUrl(s)}catch(e){toast('«'+s.name+'» ist beschädigt. Bitte neu hochladen.');return false}
+  if(el._id!==s.id)return false;
+  el.src=u;el.defaultPlaybackRate=el.playbackRate=+cfg.rate;el.loop=false;
+  return true;
 }
 const shuffle=ids=>{ids=[...ids];for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}return ids};
 function playQueue(ids,i){if(!ids.length)return;queue=[...ids];qi=i;if(cfg.shuf){const first=queue[qi];queue=[first,...shuffle(queue.filter(x=>x!==first))];qi=0}loadCur(true)}
-function gesture(){unlock();ensureFx();wake()}
+function gesture(){els.forEach(unlock);unlock(pv);ensureFx();wake()}
 function loadCur(play){
   const s=sounds.get(queue[qi]);if(!s)return;
   pv.pause();fading=false;B().pause();
   if(fx){const t=actx.currentTime;fx.g.forEach((g,i)=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(i===ai?1:0,t)})}
-  curId=s.id;srcInto(A(),s);applyFx();
-  if(play){gesture();A().play().catch(()=>{})}
+  curId=s.id;if(play)gesture();
+  const el=A();srcInto(el,s).then(ok=>{if(!ok)return;applyFx();if(play)el.play().catch(()=>toast('Abspielen ging nicht, tippe nochmal auf Play'))});
   setMeta(s);put('sounds',{...s,last:Date.now(),plays:(s.plays||0)+1},true);render();
 }
-function reloadCur(play){const s=sounds.get(curId);if(!s)return;srcInto(A(),s);applyFx();if(play)A().play().catch(()=>{});setMeta(s)}
+function reloadCur(play){const s=sounds.get(curId);if(!s)return;urlCache.delete(s.id);const el=A();srcInto(el,s).then(ok=>{if(ok){applyFx();if(play)el.play().catch(()=>{})}});setMeta(s)}
 function nextIdx(auto){if(qi<queue.length-1)return qi+1;if(cfg.repeat===1||!auto)return 0;return null}
 function next(auto){if(!queue.length)return;const n=nextIdx(auto);if(n===null){A().pause();A().currentTime=0;return}qi=n;loadCur(true)}
 function prev(){if(A().currentTime>3||!queue.length){A().currentTime=0;return}qi=qi>0?qi-1:queue.length-1;loadCur(true)}
@@ -533,12 +546,13 @@ function toggle(){const el=A();if(el.paused){gesture();el.play().catch(()=>toast
 function startFade(n,len){
   const s=sounds.get(queue[n]);if(!s)return;
   fading=true;const old=A(),oi=ai;ai=1-ai;qi=n;curId=s.id;
-  const el=A();srcInto(el,s);applyFx();
+  const el=A();
+  srcInto(el,s).then(ok=>{if(!ok){fading=false;return}applyFx();
   const t=actx.currentTime,gi=fx.g[ai],go=fx.g[oi];
   gi.gain.cancelScheduledValues(t);gi.gain.setValueAtTime(0,t);gi.gain.linearRampToValueAtTime(1,t+len);
   go.gain.cancelScheduledValues(t);go.gain.setValueAtTime(go.gain.value,t);go.gain.linearRampToValueAtTime(0,t+len);
   el.play().catch(()=>{});
-  setTimeout(()=>{old.pause();fading=false},len*1000+300);
+  setTimeout(()=>{old.pause();fading=false},len*1000+300);});
   setMeta(s);put('sounds',{...s,last:Date.now(),plays:(s.plays||0)+1},true);render();
 }
 for(const el of els){
@@ -554,23 +568,11 @@ for(const el of els){
   });
   el.addEventListener('loadedmetadata',e=>{if(e.target===A()&&isFinite(el.duration)){$('fSeek').max=el.duration;$('fDur').textContent=fmt(el.duration)}});
   el.addEventListener('play',updPlay);el.addEventListener('pause',updPlay);
-  el.addEventListener('error',()=>fixSrc(el));
+  el.addEventListener('error',()=>mediaErr(el));
 }
-async function fixSrc(el){ // Fehler beim Laden: Ton neu einlesen und nochmal versuchen
-  const code=el.error&&el.error.code;
-  if(el!==A()||!el._url||el.src!==el._url||!code||code===1)return;
-  const s=sounds.get(el._id);if(!s)return;
-  if(el._fixed){toast('«'+s.name+'» lässt sich nicht abspielen. Bitte neu hochladen.');return}
-  el._fixed=true;
-  try{
-    const src=asBlob(s.audio),buf=await src.arrayBuffer();
-    const type=/mpeg|wav/.test(src.type)?src.type:(src.type.startsWith('video')?'video/mp4':'audio/mpeg');
-    const blob=new Blob([buf],{type});
-    const old=el._url;el._url=URL.createObjectURL(blob);el.src=el._url;setTimeout(()=>URL.revokeObjectURL(old),15000);
-    el.defaultPlaybackRate=el.playbackRate=+cfg.rate;
-    el.play().catch(()=>{});
-    put('sounds',{...s,audio:blob},true); // sauber neu speichern
-  }catch(e){toast('«'+s.name+'» ist beschädigt. Bitte neu hochladen.')}
+function mediaErr(el){
+  const code=el.error&&el.error.code;if(el!==A()||!code||code===1||el.src===SILENT)return;
+  const s=sounds.get(el._id);toast('«'+(s?s.name:'Sound')+'» lässt sich nicht abspielen (Fehler '+code+'). Bitte neu hochladen.');
 }
 function updPlay(){
   const p=A().paused;for(const b of[$('mPlay'),$('fPlay')]){b.querySelector('svg').innerHTML=p?ICON.play:ICON.pause;b.setAttribute('aria-label',p?'Abspielen':'Pause')}
@@ -634,7 +636,7 @@ $('view').addEventListener('change',e=>{if(e.target.dataset.k){gesture();const k
 
 
 /* ---------- Selbst aktualisieren ---------- */
-const APP_VERSION='2026-12-20.6';
+const APP_VERSION='2026-12-20.7';
 async function checkUpdate(){
   try{
     if(!/github\.io$/.test(location.hostname))return;
