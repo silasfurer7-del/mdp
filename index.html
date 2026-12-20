@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MDP</title>
 <meta name="claude:search" content="Persönlicher Musik-Player im Stil eines Streaming-Dienstes für eigene Sounds. Man lädt Videos hoch, die App zieht den Ton heraus, schneidet den TikTok-Abspann ab und speichert ihn; danach kann man Sounds benennen, mit Tags versehen, suchen und in Playlists sortieren. Dunkles Design mit Tabs Start, Bibliothek und Hochladen, Covern aus dem Video und grossem Player. Auch bekannt als Music Download Player.">
 <meta name="theme-color" content="#0b0b10">
@@ -19,7 +19,7 @@
 :root{color-scheme:dark;--bg:#0b0b10;--s1:#16161e;--s2:#22222c;--line:#2c2c38;--ink:#f3f3f7;--dim:#9c9cad;--acc:#7b6cff;--acc2:#b3aaff;--nav:64px}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(var(--nav) + 90px + env(safe-area-inset-bottom))}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(var(--nav) + 100px + max(env(safe-area-inset-bottom),10px))}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;-webkit-tap-highlight-color:transparent;text-align:left;padding:0}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -29,7 +29,7 @@ svg{fill:currentColor}
 </head>
 <body>
 <style>
-main{max-width:760px;margin:0 auto;padding:18px 16px 0}
+main{max-width:760px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 16px 0}
 h1{font-size:34px;line-height:1.05;font-weight:800;margin:4px 0 18px;letter-spacing:-.02em}
 h2{font-size:21px;font-weight:800;margin:26px 0 12px;line-height:1.15}
 .m{color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -95,13 +95,13 @@ h2{font-size:21px;font-weight:800;margin:26px 0 12px;line-height:1.15}
 <main id="view"></main>
 
 <style>
-#mini{position:fixed;left:8px;right:8px;bottom:calc(var(--nav) + 6px + env(safe-area-inset-bottom));max-width:744px;margin:0 auto;background:#262033;border-radius:12px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 6px;overflow:hidden}
+#mini{position:fixed;left:8px;right:8px;bottom:calc(var(--nav) + 6px + max(env(safe-area-inset-bottom),10px));max-width:744px;margin:0 auto;background:#262033;border-radius:12px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 6px;overflow:hidden}
 #mini[hidden]{display:none}
 #mini .open{display:flex;align-items:center;gap:10px;flex:1;min-height:48px}
 #mini .cov{width:44px;border-radius:6px;font-size:18px}
 #mini .bar{position:absolute;left:8px;right:8px;bottom:0;height:2px;background:rgba(255,255,255,.15)}
 #mini .bar i{display:block;height:100%;background:#fff;width:0}
-nav{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:linear-gradient(transparent,var(--bg) 30%);display:flex;justify-content:space-around;align-items:center}
+nav{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav) + max(env(safe-area-inset-bottom),10px));padding-bottom:max(env(safe-area-inset-bottom),10px);background:linear-gradient(transparent,var(--bg) 30%);display:flex;justify-content:space-around;align-items:center}
 nav button{display:grid;justify-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--dim);min-width:72px;min-height:52px;padding-top:6px}
 nav button svg{width:26px;height:26px}
 nav button[aria-current=page]{color:var(--ink)}
@@ -617,7 +617,7 @@ $('view').addEventListener('change',e=>{if(e.target.dataset.k){gesture();const k
 
 
 /* ---------- Selbst aktualisieren ---------- */
-const APP_VERSION='2026-12-20.3';
+const APP_VERSION='2026-12-20.4';
 async function checkUpdate(){
   try{
     if(!/github\.io$/.test(location.hostname))return;
