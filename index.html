@@ -203,7 +203,7 @@ function openDB(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('mdp
 function tx(store,mode,fn){return new Promise((res,rej)=>{let t;try{t=idb.transaction(store,mode)}catch(e){return rej(e)}const q=fn(t.objectStore(store));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||new Error('abgebrochen'))})}
 const pack=async b=>b instanceof Blob?{buf:await b.arrayBuffer(),type:b.type}:b;
 async function put(store,obj,quiet){
-  (store==='sounds'?sounds:lists).set(obj.id,obj);if(store==='sounds'&&!quiet&&typeof urlCache!=='undefined'){urlCache.delete(obj.id);urlCache.delete(obj.id+'_full')}if(!quiet)render();
+  (store==='sounds'?sounds:lists).set(obj.id,obj);if(store==='sounds'&&!quiet)clearCache(obj.id);if(!quiet)render();
   if(!idb)return;
   try{await tx(store,'readwrite',s=>s.put(obj))}
   catch(e){
@@ -218,7 +218,7 @@ const asBlob=x=>x instanceof Blob?x:(x&&x.buf?new Blob([x.buf],{type:x.type||''}
 
 /* ---------- Ton verarbeiten ---------- */
 let actx=null;
-function ctx(){if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(C)actx=new C()}return actx}
+function ctx(){if(!actx){const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(O)actx=new O(2,44100,44100)}return actx} // nur zum Umwandeln, nie zum Abspielen
 function decode(buf){return new Promise((res,rej)=>{const c=ctx();if(!c)return rej(new Error('kein Audio'));try{const p=c.decodeAudioData(buf,res,rej);if(p&&p.then)p.then(res,rej)}catch(e){rej(e)}})}
 const tick=()=>new Promise(r=>setTimeout(r,0));
 function int16(f){const o=new Int16Array(f.length);for(let i=0;i<f.length;i++){const s=f[i]<-1?-1:f[i]>1?1:f[i];o[i]=s<0?s*32768:s*32767}return o}
@@ -371,7 +371,7 @@ function render(){
 <div class="box"><h2>Klang</h2>${sl('bass')}${chips('bass',[['Aus',0],['Leicht',4],['Stark',8],['Extrem',12]])}${sl('treble')}</div>
 <div class="box"><div class="tog"><div>TikTok-Abspann abschneiden<small>Bei neuen Uploads</small></div><button class="sw" id="cutSw" role="switch" aria-checked="${cfg.cut}" aria-label="TikTok-Abspann abschneiden"></button></div>${cfg.cut?`<div class="step"><button id="cutMinus" aria-label="Kürzer">−</button><output id="cutOut">${sec(cfg.cutLen)}</output><button id="cutPlus" aria-label="Länger">+</button></div>`:''}</div>
 <div class="btns" style="margin-top:16px"><button class="b" id="fxReset">Klang und Wiedergabe zurücksetzen</button></div>
-<p class="m" style="white-space:normal;margin-top:10px">Lautstärke über 100 %, Bass, Höhen und Überblenden laufen über die Audio-Verarbeitung des Browsers. Falls der Ton bei gesperrtem Bildschirm stoppt, stell diese vier auf neutral.</p>`;
+<p class="m" style="white-space:normal;margin-top:10px">Lautstärke, Bass, Höhen und Überblenden werden direkt in den Ton eingerechnet. Nach dem Ändern lädt der aktuelle Sound kurz neu. So läuft alles auch bei gesperrtem Bildschirm.</p>`;
   }else{
     const neu=byAdded().slice(0,5);queues.u=neu.map(s=>s.id);
     v.innerHTML=`<h1>Hochladen</h1>`+(busy?`<div class="box"><div class="t">Ton wird herausgezogen …</div><div class="m" id="upTxt">${busy.i+1} von ${busy.n}</div><div class="prg"><i id="upBar" style="width:${(busy.i+busy.p)/busy.n*100}%"></i></div></div>`
@@ -407,7 +407,7 @@ const pv=$('pv');let pvUrl='',pvStop=0;
 pv.addEventListener('timeupdate',()=>{if(pvStop&&pv.currentTime>=pvStop)pv.pause()});
 function preview(s,from,to){
   A().pause();gesture();pvStop=to||0;
-  mediaUrl(s.full?{id:s.id+'_full',audio:s.full}:s).then(u=>{pv.src=u;pv.onloadedmetadata=()=>{pv.currentTime=Math.max(0,from)};pv.play().catch(()=>toast('Abspielen ging nicht'))}).catch(()=>toast('Abspielen ging nicht'));
+  mediaUrl(s.full?{id:s.id+'_full',audio:s.full}:s,true).then(u=>{pv.src=u;pv.onloadedmetadata=()=>{pv.currentTime=Math.max(0,from)};pv.play().catch(()=>toast('Abspielen ging nicht'))}).catch(()=>toast('Abspielen ging nicht'));
 }
 
 function editSheet(id,isNew){
@@ -476,8 +476,10 @@ function plMoreSheet(){
 }
 
 /* ---------- Player ---------- */
+// Nur normale Player, keine Live-Audio-Verarbeitung: so läuft der Ton auch im Hintergrund weiter.
+try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
 const els=[$('au'),$('au2')];let ai=0;const A=()=>els[ai],B=()=>els[1-ai];
-let queue=[],qi=-1,curId=null,fx=null,fading=false,unlocked=false;
+let queue=[],qi=-1,curId=null,fading=false;
 const SL={
   vol:{l:'Lautstärke',min:50,max:130,step:5,f:v=>v+' %'},
   xfade:{l:'Übergänge (Überblenden)',min:0,max:12,step:1,f:v=>v?v+' Sek.':'Aus'},
@@ -485,75 +487,84 @@ const SL={
   bass:{l:'Bass Boost',min:-6,max:15,step:1,f:v=>v==0?'Aus':(v>0?'+':'')+v+' dB'},
   treble:{l:'Höhen',min:-10,max:10,step:1,f:v=>v==0?'Neutral':(v>0?'+':'')+v+' dB'}
 };
-const fxNeeded=()=>cfg.vol!=100||cfg.bass!=0||cfg.treble!=0||cfg.xfade>0;
-function ensureFx(){
-  if(fx||!fxNeeded())return;const c=ctx();if(!c)return;
-  try{
-    const bass=c.createBiquadFilter();bass.type='lowshelf';bass.frequency.value=100;
-    const tr=c.createBiquadFilter();tr.type='highshelf';tr.frequency.value=4000;
-    const master=c.createGain(),lim=c.createDynamicsCompressor();
-    lim.threshold.value=-1;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=0.003;lim.release.value=0.1;
-    bass.connect(tr);tr.connect(master);master.connect(lim);lim.connect(c.destination);
-    const g=els.map((el,i)=>{const src=c.createMediaElementSource(el),gn=c.createGain();gn.gain.value=i===ai?1:0;src.connect(gn);gn.connect(bass);return gn});
-    fx={g,bass,tr,master};
-  }catch(e){fx=null}
-  applyFx();
-}
-function wake(){if(actx&&actx.state!=='running')actx.resume().catch(()=>{})}
+const fxKey=()=>cfg.vol!=100||cfg.bass!=0||cfg.treble!=0||cfg.xfade>0?[cfg.vol,cfg.bass,cfg.treble,cfg.xfade].join('|'):'';
 function applyFx(){
   for(const el of els){el.preservesPitch=false;el.webkitPreservesPitch=false;el.mozPreservesPitch=false;el.defaultPlaybackRate=el.playbackRate=+cfg.rate}
   A().loop=cfg.repeat===2;
-  if(!fx)return;fx.bass.gain.value=+cfg.bass;fx.tr.gain.value=+cfg.treble;fx.master.gain.value=cfg.vol/100;
 }
 const SILENT='data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const b64=buf=>{const u=new Uint8Array(buf);let r='';for(let i=0;i<u.length;i+=0x8000)r+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(r)};
 const urlCache=new Map();
-async function mediaUrl(s){ // iPhone spielt gespeicherte Töne zuverlässig als data-Link ab
-  if(urlCache.has(s.id))return urlCache.get(s.id);
-  const bl=asBlob(s.audio),buf=await bl.arrayBuffer(),t=bl.type||'';
+function clearCache(id){for(const k of[...urlCache.keys()])if(!id||k.startsWith(id+'|'))urlCache.delete(k)}
+async function bake(s){ // Bass, Höhen, Lautstärke und Ein-/Ausblenden direkt in den Ton einrechnen
+  const ab=await decode(await asBlob(s.audio).arrayBuffer());
+  const O=window.OfflineAudioContext||window.webkitOfflineAudioContext,oc=new O(ab.numberOfChannels,ab.length,ab.sampleRate);
+  const src=oc.createBufferSource();src.buffer=ab;
+  const bass=oc.createBiquadFilter();bass.type='lowshelf';bass.frequency.value=100;bass.gain.value=+cfg.bass;
+  const tr=oc.createBiquadFilter();tr.type='highshelf';tr.frequency.value=4000;tr.gain.value=+cfg.treble;
+  const g=oc.createGain();g.gain.value=cfg.vol/100;
+  const f=oc.createGain(),D=ab.duration,X=Math.min(+cfg.xfade,D/3);
+  if(X>0){f.gain.setValueAtTime(0,0);f.gain.linearRampToValueAtTime(1,X);f.gain.setValueAtTime(1,D-X);f.gain.linearRampToValueAtTime(0,D)}
+  src.connect(bass);bass.connect(tr);tr.connect(g);g.connect(f);
+  if(cfg.vol>100||cfg.bass>0||cfg.treble>0){const lim=oc.createDynamicsCompressor();lim.threshold.value=-1;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=0.003;lim.release.value=0.1;f.connect(lim);lim.connect(oc.destination)}else f.connect(oc.destination);
+  src.start(0);
+  const done=new Promise(r=>{oc.oncomplete=e=>r(e.renderedBuffer)});
+  const pr=oc.startRendering();
+  return toWav(pr&&pr.then?await pr:await done);
+}
+async function mediaUrl(s,raw){ // iPhone spielt gespeicherte Töne zuverlässig als data-Link ab
+  const fk=raw?'':fxKey(),key=s.id+'|'+fk;
+  if(urlCache.has(key))return urlCache.get(key);
+  let bl=asBlob(s.audio);if(fk)bl=await bake(s);
+  const buf=await bl.arrayBuffer(),t=bl.type||'';
   const type=/mpeg|mp3/.test(t)?'audio/mpeg':/wav/.test(t)?'audio/wav':t.startsWith('video')?'video/mp4':(t||'audio/mpeg');
   const u='data:'+type+';base64,'+b64(buf);
-  urlCache.set(s.id,u);if(urlCache.size>4)urlCache.delete(urlCache.keys().next().value);
+  urlCache.set(key,u);while(urlCache.size>4)urlCache.delete(urlCache.keys().next().value);
   return u;
 }
 function unlock(el){ // im Tippen einmal stumm abspielen, danach darf das iPhone den Player selbst starten
   if(el._ok)return;el._ok=true;
   if(!el.src||el.paused){el.src=SILENT;el.play().then(()=>{if(el.src===SILENT)el.pause()}).catch(()=>{el._ok=false})}
 }
-async function srcInto(el,s){
+async function srcInto(el,s,at){
   el._id=s.id;
   let u;try{u=await mediaUrl(s)}catch(e){toast('«'+s.name+'» ist beschädigt. Bitte neu hochladen.');return false}
   if(el._id!==s.id)return false;
   el.src=u;el.defaultPlaybackRate=el.playbackRate=+cfg.rate;el.loop=false;
+  if(at)el.addEventListener('loadedmetadata',()=>{try{el.currentTime=at}catch(e){}},{once:true});
   return true;
 }
+function prefetch(){const n=nextIdx(true);const s=n!==null&&sounds.get(queue[n]);if(s)mediaUrl(s).catch(()=>{})}
 const shuffle=ids=>{ids=[...ids];for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}return ids};
 function playQueue(ids,i){if(!ids.length)return;queue=[...ids];qi=i;if(cfg.shuf){const first=queue[qi];queue=[first,...shuffle(queue.filter(x=>x!==first))];qi=0}loadCur(true)}
-function gesture(){els.forEach(unlock);unlock(pv);ensureFx();wake()}
+function gesture(){els.forEach(unlock);unlock(pv)}
+function started(s){setMeta(s);put('sounds',{...s,last:Date.now(),plays:(s.plays||0)+1},true);render()}
 function loadCur(play){
   const s=sounds.get(queue[qi]);if(!s)return;
   pv.pause();fading=false;B().pause();
-  if(fx){const t=actx.currentTime;fx.g.forEach((g,i)=>{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(i===ai?1:0,t)})}
   curId=s.id;if(play)gesture();
-  const el=A();srcInto(el,s).then(ok=>{if(!ok)return;applyFx();if(play)el.play().catch(()=>toast('Abspielen ging nicht, tippe nochmal auf Play'))});
-  setMeta(s);put('sounds',{...s,last:Date.now(),plays:(s.plays||0)+1},true);render();
+  if(fxKey()&&play)toast('Klang wird eingerechnet …');
+  const el=A();srcInto(el,s).then(ok=>{if(!ok)return;applyFx();if(play)el.play().then(prefetch).catch(()=>toast('Abspielen ging nicht, tippe nochmal auf Play'))});
+  started(s);
 }
-function reloadCur(play){const s=sounds.get(curId);if(!s)return;urlCache.delete(s.id);const el=A();srcInto(el,s).then(ok=>{if(ok){applyFx();if(play)el.play().catch(()=>{})}});setMeta(s)}
+function reloadCur(play){const s=sounds.get(curId);if(!s)return;clearCache(s.id);const el=A();srcInto(el,s).then(ok=>{if(ok){applyFx();if(play)el.play().catch(()=>{})}});setMeta(s)}
+function refreshFx(){ // nach dem Ändern von Bass, Lautstärke usw. den aktuellen Sound neu laden
+  clearCache();if(!curId)return;const el=A(),s=sounds.get(curId),t=el.currentTime,was=!el.paused;if(!s)return;
+  if(was)toast('Klang wird eingerechnet …');
+  srcInto(el,s,t).then(ok=>{if(ok){applyFx();if(was)el.play().then(prefetch).catch(()=>{})}});
+}
 function nextIdx(auto){if(qi<queue.length-1)return qi+1;if(cfg.repeat===1||!auto)return 0;return null}
 function next(auto){if(!queue.length)return;const n=nextIdx(auto);if(n===null){A().pause();A().currentTime=0;return}qi=n;loadCur(true)}
 function prev(){if(A().currentTime>3||!queue.length){A().currentTime=0;return}qi=qi>0?qi-1:queue.length-1;loadCur(true)}
 function toggle(){const el=A();if(el.paused){gesture();el.play().catch(()=>toast('Abspielen ging nicht'))}else el.pause()}
-function startFade(n,len){
+function overlap(n){ // Überblenden: nächster Sound startet, während der alte ausblendet
   const s=sounds.get(queue[n]);if(!s)return;
-  fading=true;const old=A(),oi=ai;ai=1-ai;qi=n;curId=s.id;
+  fading=true;const old=A();ai=1-ai;qi=n;curId=s.id;
   const el=A();
-  srcInto(el,s).then(ok=>{if(!ok){fading=false;return}applyFx();
-  const t=actx.currentTime,gi=fx.g[ai],go=fx.g[oi];
-  gi.gain.cancelScheduledValues(t);gi.gain.setValueAtTime(0,t);gi.gain.linearRampToValueAtTime(1,t+len);
-  go.gain.cancelScheduledValues(t);go.gain.setValueAtTime(go.gain.value,t);go.gain.linearRampToValueAtTime(0,t+len);
-  el.play().catch(()=>{});
-  setTimeout(()=>{old.pause();fading=false},len*1000+300);});
-  setMeta(s);put('sounds',{...s,last:Date.now(),plays:(s.plays||0)+1},true);render();
+  srcInto(el,s).then(ok=>{if(!ok){fading=false;return}applyFx();el.play().then(prefetch).catch(()=>{})});
+  old.addEventListener('ended',()=>{fading=false},{once:true});
+  setTimeout(()=>{fading=false},(+cfg.xfade+2)*1000);
+  started(s);
 }
 for(const el of els){
   el.addEventListener('ended',e=>{if(e.target===A()&&!fading)next(true)});
@@ -561,9 +572,9 @@ for(const el of els){
     if(e.target!==A())return;const d=el.duration||0,c=el.currentTime;
     $('mBar').style.width=(d?c/d*100:0)+'%';
     if(document.activeElement!==$('fSeek'))$('fSeek').value=c;$('fCur').textContent=fmt(c);
-    if(cfg.xfade>0&&fx&&actx&&actx.state==='running'&&!fading&&cfg.repeat!==2&&d&&isFinite(d)){
+    if(cfg.xfade>0&&!fading&&cfg.repeat!==2&&d&&isFinite(d)){
       const left=(d-c)/(+cfg.rate||1),n=nextIdx(true);
-      if(n!==null&&queue[n]!==curId&&left>0.3&&left<=Math.min(cfg.xfade,d/3))startFade(n,left);
+      if(n!==null&&queue[n]!==curId&&left>0.2&&left<=Math.min(cfg.xfade,d/3))overlap(n);
     }
   });
   el.addEventListener('loadedmetadata',e=>{if(e.target===A()&&isFinite(el.duration)){$('fSeek').max=el.duration;$('fDur').textContent=fmt(el.duration)}});
@@ -593,7 +604,7 @@ function setMeta(s){
   if(!('mediaSession' in navigator))return;const u=covUrl(s);
   try{navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:tagTxt(s)||'MDP',album:'MDP',artwork:u?[{src:u,sizes:'320x320',type:'image/jpeg'}]:[]})}catch(e){}
 }
-if('mediaSession' in navigator){const h=(a,f)=>{try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}};h('play',()=>{wake();A().play()});h('pause',()=>A().pause());h('nexttrack',()=>next(false));h('previoustrack',prev);h('seekto',d=>{A().currentTime=d.seekTime})}
+if('mediaSession' in navigator){const h=(a,f)=>{try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}};h('play',()=>A().play());h('pause',()=>A().pause());h('nexttrack',()=>next(false));h('previoustrack',prev);h('seekto',d=>{A().currentTime=d.seekTime})}
 $('mPlay').onclick=toggle;$('fPlay').onclick=toggle;
 $('mOpen').onclick=()=>{$('full').hidden=false};$('fClose').onclick=()=>{$('full').hidden=true};
 $('fMore').onclick=()=>curId&&moreSheet(curId);
@@ -608,8 +619,8 @@ $('view').addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.id==='addBtn')return $('file').click();
   if(t.id==='goUp')return go('up');
-  if(t.dataset.set){const[k,val]=t.dataset.set.split(':');cfg[k]=+val;gesture();applyFx();saveCfg();return render()}
-  if(t.id==='fxReset'){for(const k of['vol','bass','treble','rate','xfade'])cfg[k]=DEF[k];applyFx();saveCfg();return render()}
+  if(t.dataset.set){const[k,val]=t.dataset.set.split(':');cfg[k]=+val;gesture();applyFx();saveCfg();if(k!=='rate')refreshFx();return render()}
+  if(t.id==='fxReset'){for(const k of['vol','bass','treble','rate','xfade'])cfg[k]=DEF[k];applyFx();saveCfg();refreshFx();return render()}
   if(t.id==='newPl')return newPlSheet();
   if(t.id==='back'){st.lib='p';return go('lib')}
   if(t.id==='plAdd')return plAddSheet();
@@ -630,13 +641,13 @@ $('view').addEventListener('input',e=>{
   if(e.target.id==='q'){st.q=e.target.value;render();return}
   if(e.target.id==='pName'){cfg.name=e.target.value.trim().slice(0,30);saveCfg();return}
   const k=e.target.dataset.k;if(!k)return;
-  cfg[k]=+e.target.value;$('o_'+k).textContent=SL[k].f(cfg[k]);ensureFx();wake();applyFx();saveCfg();
+  cfg[k]=+e.target.value;$('o_'+k).textContent=SL[k].f(cfg[k]);applyFx();saveCfg();
 });
-$('view').addEventListener('change',e=>{if(e.target.dataset.k){gesture();const k=e.target.dataset.k;for(const c of document.querySelectorAll(`[data-set^="${k}:"]`))c.classList.toggle('on',c.dataset.set===k+':'+cfg[k])}});
+$('view').addEventListener('change',e=>{if(e.target.dataset.k){gesture();const k=e.target.dataset.k;if(k!=='rate')refreshFx();for(const c of document.querySelectorAll(`[data-set^="${k}:"]`))c.classList.toggle('on',c.dataset.set===k+':'+cfg[k])}});
 
 
 /* ---------- Selbst aktualisieren ---------- */
-const APP_VERSION='2026-12-20.7';
+const APP_VERSION='2026-12-20.8';
 async function checkUpdate(){
   try{
     if(!/github\.io$/.test(location.hostname))return;
