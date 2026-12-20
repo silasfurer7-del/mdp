@@ -101,7 +101,7 @@ h2{font-size:21px;font-weight:800;margin:26px 0 12px;line-height:1.15}
 #mini .cov{width:44px;border-radius:6px;font-size:18px}
 #mini .bar{position:absolute;left:8px;right:8px;bottom:0;height:2px;background:rgba(255,255,255,.15)}
 #mini .bar i{display:block;height:100%;background:#fff;width:0}
-nav{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav) + max(env(safe-area-inset-bottom),10px));padding-bottom:max(env(safe-area-inset-bottom),10px);background:linear-gradient(transparent,var(--bg) 30%);display:flex;justify-content:space-around;align-items:center}
+nav{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav) + max(env(safe-area-inset-bottom),10px));padding-bottom:max(env(safe-area-inset-bottom),10px);background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center}
 nav button{display:grid;justify-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--dim);min-width:72px;min-height:52px;padding-top:6px}
 nav button svg{width:26px;height:26px}
 nav button[aria-current=page]{color:var(--ink)}
@@ -509,7 +509,8 @@ function unlock(){ // iPhone: zweiten Player einmal per Tippen freischalten (fü
   el.play().then(()=>el.pause()).catch(()=>{});
 }
 function srcInto(el,s){
-  if(el._url)URL.revokeObjectURL(el._url);
+  const old=el._url;if(old)setTimeout(()=>URL.revokeObjectURL(old),15000);
+  el._id=s.id;el._fixed=false;
   el._url=URL.createObjectURL(asBlob(s.audio));el.src=el._url;
   el.defaultPlaybackRate=el.playbackRate=+cfg.rate;el.loop=false;
 }
@@ -553,7 +554,23 @@ for(const el of els){
   });
   el.addEventListener('loadedmetadata',e=>{if(e.target===A()&&isFinite(el.duration)){$('fSeek').max=el.duration;$('fDur').textContent=fmt(el.duration)}});
   el.addEventListener('play',updPlay);el.addEventListener('pause',updPlay);
-  el.addEventListener('error',e=>{if(e.target===A()&&curId&&el._url)toast('Dieser Sound lässt sich nicht abspielen')});
+  el.addEventListener('error',()=>fixSrc(el));
+}
+async function fixSrc(el){ // Fehler beim Laden: Ton neu einlesen und nochmal versuchen
+  const code=el.error&&el.error.code;
+  if(el!==A()||!el._url||el.src!==el._url||!code||code===1)return;
+  const s=sounds.get(el._id);if(!s)return;
+  if(el._fixed){toast('«'+s.name+'» lässt sich nicht abspielen. Bitte neu hochladen.');return}
+  el._fixed=true;
+  try{
+    const src=asBlob(s.audio),buf=await src.arrayBuffer();
+    const type=/mpeg|wav/.test(src.type)?src.type:(src.type.startsWith('video')?'video/mp4':'audio/mpeg');
+    const blob=new Blob([buf],{type});
+    const old=el._url;el._url=URL.createObjectURL(blob);el.src=el._url;setTimeout(()=>URL.revokeObjectURL(old),15000);
+    el.defaultPlaybackRate=el.playbackRate=+cfg.rate;
+    el.play().catch(()=>{});
+    put('sounds',{...s,audio:blob},true); // sauber neu speichern
+  }catch(e){toast('«'+s.name+'» ist beschädigt. Bitte neu hochladen.')}
 }
 function updPlay(){
   const p=A().paused;for(const b of[$('mPlay'),$('fPlay')]){b.querySelector('svg').innerHTML=p?ICON.play:ICON.pause;b.setAttribute('aria-label',p?'Abspielen':'Pause')}
@@ -617,7 +634,7 @@ $('view').addEventListener('change',e=>{if(e.target.dataset.k){gesture();const k
 
 
 /* ---------- Selbst aktualisieren ---------- */
-const APP_VERSION='2026-12-20.5';
+const APP_VERSION='2026-12-20.6';
 async function checkUpdate(){
   try{
     if(!/github\.io$/.test(location.hostname))return;
