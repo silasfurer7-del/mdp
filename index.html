@@ -366,7 +366,7 @@ function render(){
     const chips=(k,arr)=>`<div class="chips" style="margin-top:10px">${arr.map(([n,val])=>`<button class="chip${cfg[k]==val?' on':''}" data-set="${k}:${val}">${n}</button>`).join('')}</div>`;
     const mb=[...sounds.values()].reduce((a,x)=>a+(asBlob(x.audio)?.size||0)+(asBlob(x.full)?.size||0),0)/1048576;
     v.innerHTML=`<h1>Einstellungen</h1>
-<div class="box"><h2>Profil</h2><label for="pName" class="m" style="display:block;margin:4px 0 6px">Dein Name für die Begrüssung</label><input class="search" id="pName" value="${esc(cfg.name)}" placeholder="Name" autocomplete="off" style="background:var(--s2);margin:0"><p class="m" style="margin:10px 0 0">${n} Sound${n==1?'':'s'} · ${lists.size} Playlist${lists.size==1?'':'s'} · ${mb.toFixed(1).replace('.',',')} MB auf diesem Gerät · Version ${APP_VERSION}</p></div>
+<div class="box"><h2>Profil</h2><label for="pName" class="m" style="display:block;margin:4px 0 6px">Dein Name für die Begrüssung</label><input class="search" id="pName" value="${esc(cfg.name)}" placeholder="Name" autocomplete="off" style="background:var(--s2);margin:0"><p class="m" style="margin:10px 0 0;white-space:normal">${n} Sound${n==1?'':'s'} · ${lists.size} Playlist${lists.size==1?'':'s'} · ${mb.toFixed(1).replace('.',',')} MB auf diesem Gerät · Version ${APP_VERSION}</p></div>
 <div class="box"><h2>Wiedergabe</h2>${sl('vol')}${sl('xfade')}${sl('rate')}${chips('rate',[['Ultra slowed',0.8],['Slowed',0.88],['Normal',1],['Sped up',1.15]])}</div>
 <div class="box"><h2>Klang</h2>${sl('bass')}${chips('bass',[['Aus',0],['Leicht',4],['Stark',8],['Extrem',12]])}${sl('treble')}</div>
 <div class="box"><div class="tog"><div>TikTok-Abspann abschneiden<small>Bei neuen Uploads</small></div><button class="sw" id="cutSw" role="switch" aria-checked="${cfg.cut}" aria-label="TikTok-Abspann abschneiden"></button></div>${cfg.cut?`<div class="step"><button id="cutMinus" aria-label="Kürzer">−</button><output id="cutOut">${sec(cfg.cutLen)}</output><button id="cutPlus" aria-label="Länger">+</button></div>`:''}</div>
@@ -617,7 +617,7 @@ $('view').addEventListener('change',e=>{if(e.target.dataset.k){gesture();const k
 
 
 /* ---------- Selbst aktualisieren ---------- */
-const APP_VERSION='2026-12-20.4';
+const APP_VERSION='2026-12-20.5';
 async function checkUpdate(){
   try{
     if(!/github\.io$/.test(location.hostname))return;
